@@ -1,5 +1,48 @@
 const UserModel = require('../user/user.model');
 const BookingModel = require('./booking.model');
+const mongoose = require('mongoose');
+const momentTz = require('moment-timezone');
+const BOOKING_TIMEZONE = 'Asia/Kolkata';
+
+// Received amount = sum of all payments marked "paid" (received + next payments)
+const calculateReceivedAmount = (paymentDetails = []) =>
+    (Array.isArray(paymentDetails) ? paymentDetails : []).reduce((sum, payment) => {
+        const amount = Number(payment?.amount);
+        return payment?.status === 'paid' && Number.isFinite(amount) ? sum + amount : sum;
+    }, 0);
+
+// Add receivedAmount / remainingAmount to a booking for list screens (read-only, nothing is saved).
+// Bookings without payment rows keep their saved totalReceived.
+const withPaymentSummary = (booking) => {
+    const plain = booking && typeof booking.toObject === 'function' ? booking.toObject() : booking;
+    const hasPayments = Array.isArray(plain?.paymentDetails) && plain.paymentDetails.length > 0;
+    const receivedAmount = hasPayments
+        ? calculateReceivedAmount(plain.paymentDetails)
+        : Number(plain?.totalReceived) || 0;
+    const remainingAmount = Math.max((Number(plain?.TSP) || 0) - receivedAmount, 0);
+    return { ...plain, receivedAmount, remainingAmount };
+};
+
+// Paid payments cannot have a future date (India day)
+const assertValidPayments = (paymentDetails) => {
+    if (!Array.isArray(paymentDetails)) return;
+    const endOfToday = momentTz.tz(BOOKING_TIMEZONE).endOf('day');
+    for (const payment of paymentDetails) {
+        if (payment?.status !== 'paid' || !payment?.date) continue;
+        const paymentDate = typeof payment.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payment.date)
+            ? momentTz.tz(payment.date, 'YYYY-MM-DD', BOOKING_TIMEZONE)
+            : momentTz(payment.date);
+        if (paymentDate.isValid() && paymentDate.isAfter(endOfToday)) {
+            throw new Error('Paid payment date cannot be in the future');
+        }
+    }
+};
+
+// Saved totalReceived follows the payment rows when they are sent
+const resolveTotalReceived = (paymentDetails, totalReceived) =>
+    Array.isArray(paymentDetails) && paymentDetails.length > 0
+        ? calculateReceivedAmount(paymentDetails)
+        : totalReceived;
 // Add Booking
 exports.addBooking = async (body, user, res) => {
     try {
@@ -44,6 +87,9 @@ exports.addBooking = async (body, user, res) => {
             return res.status(400).json({ message: 'Required fields are missing' });
         }
 
+        assertValidPayments(paymentDetails);
+        const resolvedTotalReceived = resolveTotalReceived(paymentDetails, totalReceived);
+
         const newBooking = new BookingModel({
             customer,
             leadId: leadId || null,
@@ -66,7 +112,7 @@ exports.addBooking = async (body, user, res) => {
             positioningCharges,
             positioningGST,
             TSP,
-            totalReceived,
+            totalReceived: resolvedTotalReceived,
             OtherGST,
             updatedStatus:true,
             PLC,
@@ -95,6 +141,7 @@ exports.updateBooking = async (bookingId, body, user) => {
             OtherCharges, TSP, totalReceived,OtherGST,PLC, PLCGST,positioningCharges,positioningGST,
             GrossRevenue,CpRevenue,Discount,netRevenue, remark,
             bookingStatus } = body;
+        assertValidPayments(paymentDetails);
         const updatedBooking = await BookingModel.findOneAndUpdate(
             { _id: bookingId, companyId: user.companyId },
             {
@@ -117,7 +164,7 @@ exports.updateBooking = async (bookingId, body, user) => {
                 updatedStatus:true,
                 OtherCharges,
                 TSP,
-                totalReceived,
+                totalReceived: resolveTotalReceived(paymentDetails, totalReceived),
                 OtherGST,
                 positioningCharges,
                 positioningGST,
@@ -202,6 +249,9 @@ exports.getBookingList = async (queryParams, user) => {
         };
         //////////// add populate and project
         const bookings = await BookingModel.paginate(query, options);
+        if (Array.isArray(bookings?.docs)) {
+            bookings.docs = bookings.docs.map(withPaymentSummary);
+        }
         return bookings;
     } catch (error) {
         throw new Error('Error fetching bookings: ' + error.message);
@@ -242,6 +292,9 @@ exports.getNewBooking = async (queryParams, user) => {
         };
         //////////// add populate and project
         const bookings = await BookingModel.paginate(query, options);
+        if (Array.isArray(bookings?.docs)) {
+            bookings.docs = bookings.docs.map(withPaymentSummary);
+        }
         return bookings;
     } catch (error) {
         throw new Error('Error fetching bookings: ' + error.message);
@@ -338,109 +391,116 @@ exports.getUpcommingBooking11 = async (queryParams, user) => {
 exports.getUpcomingBooking = async (queryParams, user) => {
     try {
         const {
-            page = 1, // Default page
-            limit = 10, // Default limit
-            sortBy = 'bookingDate', // Default sort field
-            sortOrder = 'asc', // Default sort order
+            page = 1,
+            limit = 10,
             search,
             startDate,
             endDate,
+            // sortBy / sortOrder are ignored: list is always nearest due date first
+            sortBy, // eslint-disable-line no-unused-vars
+            sortOrder, // eslint-disable-line no-unused-vars
             ...references
         } = queryParams;
 
-        // Validate required parameters
-        if (!page || !limit) {
-            throw new Error('Page and limit are required for pagination.');
-        }
+        const pageNumber = Math.max(parseInt(page, 10) || 1, 1);
+        const pageSize = Math.max(parseInt(limit, 10) || 10, 1);
+        const toObjectId = (value) =>
+            mongoose.Types.ObjectId.isValid(String(value)) ? new mongoose.Types.ObjectId(String(value)) : value;
 
-        const query = { companyId: user.companyId };
+        // Every booking (not cancelled) that still has an unpaid installment:
+        // overdue, due today and all future dues
+        const match = {
+            companyId: toObjectId(user.companyId),
+            bookingStatus: { $ne: 'cancelled' },
+            paymentDetails: { $elemMatch: { status: 'unpaid' } }
+        };
 
-        // Search filter
         if (search) {
-            query.$or = [
+            match.$or = [
                 { customer: { $regex: search, $options: 'i' } },
                 { email: { $regex: search, $options: 'i' } },
                 { contactName: { $regex: search, $options: 'i' } }
             ];
         }
 
-        // Date range filter
         if (startDate && endDate) {
-            query.bookingDate = { $gte: new Date(startDate), $lte: new Date(endDate) };
+            match.bookingDate = { $gte: new Date(startDate), $lte: new Date(endDate) };
         }
 
-        // Reference filters
         for (const key in references) {
             if (references[key]) {
-                query[`reference.${key}`] = references[key];
+                match[`reference.${key}`] = toObjectId(references[key]);
             }
         }
 
-        // Payment details filter for upcoming unpaid payments
-        query['paymentDetails'] = {
-            $elemMatch: {
-                date: { $gte: new Date() },
-                status: 'unpaid'
+        const [result] = await BookingModel.aggregate([
+            { $match: match },
+            {
+                $addFields: {
+                    nextDueDate: {
+                        $min: {
+                            $map: {
+                                input: {
+                                    $filter: {
+                                        input: '$paymentDetails',
+                                        as: 'payment',
+                                        cond: { $eq: ['$$payment.status', 'unpaid'] }
+                                    }
+                                },
+                                as: 'payment',
+                                in: '$$payment.date'
+                            }
+                        }
+                    }
+                }
+            },
+            { $sort: { nextDueDate: 1, _id: 1 } },
+            {
+                $facet: {
+                    docs: [{ $skip: (pageNumber - 1) * pageSize }, { $limit: pageSize }],
+                    total: [{ $count: 'count' }]
+                }
             }
+        ]);
+
+        const totalDocs = result?.total?.[0]?.count || 0;
+        const totalPages = Math.max(Math.ceil(totalDocs / pageSize), 1);
+        const startOfToday = momentTz.tz(BOOKING_TIMEZONE).startOf('day').toDate();
+
+        const docs = (result?.docs || []).map((booking) => {
+            const unpaidPayments = (booking.paymentDetails || [])
+                .filter((payment) => payment.status === 'unpaid')
+                .sort((a, b) => new Date(a.date) - new Date(b.date));
+            const nextDue = unpaidPayments[0] || null;
+            const receivedAmount = calculateReceivedAmount(booking.paymentDetails);
+            return {
+                projectName: booking.projectName,
+                customer: booking.customer,
+                email: booking.email,
+                contactName: booking.contactName,
+                bookingDate: booking.bookingDate,
+                BookingAmount: booking.TSP,
+                _id: booking._id,
+                DuePayement: Math.max((Number(booking.TSP) || 0) - receivedAmount, 0),
+                nextdueamount: nextDue,
+                receivedAmount,
+                isOverdue: Boolean(nextDue && nextDue.date && new Date(nextDue.date) < startOfToday)
+            };
+        });
+
+        // Same shape as mongoose-paginate (used by the web page)
+        return {
+            docs,
+            totalDocs,
+            limit: pageSize,
+            totalPages,
+            page: pageNumber,
+            pagingCounter: (pageNumber - 1) * pageSize + 1,
+            hasPrevPage: pageNumber > 1,
+            hasNextPage: pageNumber < totalPages,
+            prevPage: pageNumber > 1 ? pageNumber - 1 : null,
+            nextPage: pageNumber < totalPages ? pageNumber + 1 : null
         };
-
-        // Pagination and sorting options
-        const options = {
-            page: parseInt(page, 10),
-            limit: parseInt(limit, 10),
-            sort: { [sortBy]: sortOrder === 'asc' ? 1 : -1 }
-        };
-
-        // Fetch paginated bookings
-        const bookings = await BookingModel.paginate(query, options);
-
-        // Check if there are any bookings to populate
-        if (bookings.docs.length > 0) {
-            // Populate references for each booking
-            bookings.docs = await BookingModel.populate(bookings.docs, [
-                { path: 'reference.employee', select: 'name' },
-
-                { path: 'reference.SR_PORTFOLIO_MANAGER', select: 'name' },
-                { path: 'reference.PORTFOLIO_MANAGER', select: 'name' },
-                { path: 'reference.AS_PORTFOLIO_MANAGER', select: 'name' },
-                { path: 'reference.SR_BDE', select: 'name' },
-                { path: 'reference.BDE', select: 'name' },
-
-                
-                { path: 'reference.tlcp', select: 'name' },
-                { path: 'reference.avp', select: 'name' },
-                { path: 'reference.vp', select: 'name' },
-                { path: 'reference.as', select: 'name' },
-                { path: 'reference.agm', select: 'name' },
-                { path: 'reference.gm', select: 'name' },
-                { path: 'reference.vertical', select: 'name' }
-            ]);
-        }
-
-        // Select specific fields to include in the response
-        bookings.docs = bookings.docs.map(booking => ({
-            // reference: booking.reference,
-            projectName: booking.projectName,
-            customer: booking.customer,
-            email: booking.email,
-            contactName: booking.contactName,
-            bookingDate: booking.bookingDate,
-            BookingAmount: booking.TSP,
-            _id: booking._id,
-            //////
-            // DuePayement: (booking.paymentDetails.filter(payment => payment.status === 'unpaid'
-            //      && new Date(payment.date) >= new Date())).reduce((acc, payment) => 
-            //         acc + payment.amount, 0),
-            DuePayement : booking?.TSP - booking?.totalReceived,
-            // DuePayement: booking.paymentDetails.find(payment => payment.status === 'unpaid')?.amount || 0,
-            nextdueamount: booking.paymentDetails.find(payment => payment.status === 'unpaid'), 
-            receivedAmount: booking.totalReceived,    
-
-    
-        }));
-
-        // Return the paginated and populated result
-        return bookings;
     } catch (error) {
         throw new Error(`Error fetching upcoming bookings: ${error.message}`);
     }

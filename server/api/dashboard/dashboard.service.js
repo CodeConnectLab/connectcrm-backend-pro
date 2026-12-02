@@ -26,7 +26,7 @@ exports.getCalendarData=async({},user)=>{
 
 exports.getDashboardMetrics = async ({ leadAccessFilter },params, user) => {
     try {
-      const { startDate, endDate } = params
+      const { startDate, endDate, employeeId } = params
 
       // Convert dates to UTC
       const start = startDate ? new Date(startDate) : new Date()
@@ -34,7 +34,13 @@ exports.getDashboardMetrics = async ({ leadAccessFilter },params, user) => {
 
       const end = endDate ? new Date(endDate) : new Date()
       end.setUTCHours(23, 59, 59, 999)
-      
+
+      // Optional: dashboard of one selected employee (web dashboard search).
+      // Without employeeId the response below stays exactly the same as before.
+      if (employeeId) {
+        return await getSelectedEmployeeDashboard(leadAccessFilter, employeeId, start, end, user)
+      }
+
 
       const topMetrics = await topMetricss(leadAccessFilter,start,end,user)
     
@@ -1361,3 +1367,49 @@ const getEmployeePerformance = async (start, end, user) => {
 };
 
 
+
+
+// Dashboard boxes for ONE selected employee (used by web dashboard employee search).
+// Read-only. Access is checked against the same leadAccessFilter used everywhere,
+// so a manager can only open employees in their own hierarchy.
+const getSelectedEmployeeDashboard = async (leadAccessFilter, employeeId, start, end, user) => {
+  const employeeIdStr = String(employeeId).trim();
+  if (!mongoose.Types.ObjectId.isValid(employeeIdStr)) {
+    throw new Error('Invalid employee id');
+  }
+  const employeeObjectId = new mongoose.Types.ObjectId(employeeIdStr);
+
+  const allowedAgents = leadAccessFilter && leadAccessFilter.assignedAgent;
+  let isAllowed = false;
+  if (!allowedAgents) {
+    // Super Admin: no lead restriction (company is checked below)
+    isAllowed = true;
+  } else if (Array.isArray(allowedAgents.$in)) {
+    isAllowed = allowedAgents.$in.some((id) => String(id) === employeeIdStr);
+  } else {
+    isAllowed = String(allowedAgents) === employeeIdStr;
+  }
+  if (!isAllowed) {
+    throw new Error('You are not allowed to view this employee dashboard');
+  }
+
+  const employee = await UserModel.findOne(
+    { _id: employeeObjectId, companyId: user.companyId },
+    '_id name role'
+  ).lean();
+  if (!employee) {
+    throw new Error('Employee not found');
+  }
+
+  const employeeFilter = { assignedAgent: employeeObjectId };
+  const [topMetrics, activityMetrics] = await Promise.all([
+    topMetricss(employeeFilter, start, end, user),
+    activityMetricss(employeeFilter, start, end, user)
+  ]);
+
+  return {
+    selectedEmployee: employee,
+    topMetrics,
+    activityMetrics
+  };
+};

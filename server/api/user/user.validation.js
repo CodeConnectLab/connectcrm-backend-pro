@@ -111,6 +111,7 @@ exports.updateMe={
     assignedSRBDE:Joi.string().allow('', null).optional(),
     assignedBDE:Joi.string().allow('', null).optional(),
      bookingStatus: Joi.boolean().optional(),
+    role: Joi.string().valid('Vertical','AD','VP','AVP','GM','AGM','Team Leader','Sr. Portfolio Manager','Portfolio Manager','As. Portfolio Manager','Sr. BDE','BDE','Employee').optional(),
   }).min(1)
 }
 

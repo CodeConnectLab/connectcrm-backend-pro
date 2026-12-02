@@ -144,6 +144,22 @@ router.get(
 );
 
 
+////////// export only selected leads (ids in body)
+router.post(
+  usersVersion + '/export-excel',
+  auth.isAuthenticated({}),
+  leadAccessMiddleware,
+  controller.exportSelectedExcel
+);
+
+router.post(
+  usersVersion + '/export-pdf',
+  auth.isAuthenticated({}),
+  leadAccessMiddleware,
+  controller.exportSelectedPdf
+);
+
+
 
 
 

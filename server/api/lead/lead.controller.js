@@ -25,6 +25,8 @@ exports.getAllByCompany = (req, res) => {
       productService: req.query.productService,
       startDate: req.query.startDate,
       endDate: req.query.endDate,
+      createdStartDate: req.query.createdStartDate,
+      createdEndDate: req.query.createdEndDate,
       sortBy: 'createdAt',
       sortOrder: 'desc'
     };
@@ -46,8 +48,11 @@ exports.getAllFollowupLeadsByCompany = (req, res) => {
       productService: req.query.productService,
       startDate: req.query.startDate,
       endDate: req.query.endDate,
-      sortBy: 'followUpDate',
-      sortOrder: 'asc'
+      createdStartDate: req.query.createdStartDate,
+      createdEndDate: req.query.createdEndDate,
+      // Newest first: lead updated / moved to follow-up most recently is on top (web + app)
+      sortBy: 'updatedAt',
+      sortOrder: 'desc'
     };
   
     return service.getAllFollowupLeadsByCompany({ leadAccessFilter: req.leadAccessFilter },queryParams, req.user)
@@ -68,6 +73,8 @@ exports.getAllImportedLeadsByCompany = (req, res) => {
       productService: req.query.productService,
       startDate: req.query.startDate, 
       endDate: req.query.endDate,
+      createdStartDate: req.query.createdStartDate,
+      createdEndDate: req.query.createdEndDate,
       sortBy: 'createdAt',
       sortOrder: 'desc'
   };
@@ -88,6 +95,8 @@ exports.getAllOutsourcedLeadsByCompany = (req, res) => {
     productService: req.query.productService,
     startDate: req.query.startDate,
     endDate: req.query.endDate,
+    createdStartDate: req.query.createdStartDate,
+    createdEndDate: req.query.createdEndDate,
     sortBy: 'createdAt',
     sortOrder: 'desc'
   };
@@ -195,6 +204,8 @@ exports.exportExcel = async (req, res) => {
       assignedAgent: req.query.assignedAgent,
       startDate: req.query.startDate,
       endDate: req.query.endDate,
+      createdStartDate: req.query.createdStartDate,
+      createdEndDate: req.query.createdEndDate,
     };
       const result = await service.exportExcel(queryParams, req.user);
       // Send the file data in the response
@@ -215,6 +226,8 @@ exports.exportPdf=async (req,res)=>{
       assignedAgent: req.query.assignedAgent,
       startDate: req.query.startDate,
       endDate: req.query.endDate,
+      createdStartDate: req.query.createdStartDate,
+      createdEndDate: req.query.createdEndDate,
     };
     const result = await service.exportPDF(queryParams, req.user);
     return responseHandler.success(res, result, "PDF file generated successfully!", 200);
@@ -223,6 +236,28 @@ exports.exportPdf=async (req,res)=>{
     return responseHandler.error(res, error, error.message, 500);
 }
 }
+
+
+// Export only the selected leads (POST, ids in body). The GET exports above are unchanged.
+exports.exportSelectedExcel = async (req, res) => {
+  try {
+    const result = await service.exportExcel({ leadIds: req.body?.leadIds || [] }, req.user, req.leadAccessFilter);
+    return responseHandler.success(res, result, "Excel file generated successfully!", 200);
+  } catch (error) {
+    console.error('Export Selected Excel Error:', error);
+    return responseHandler.error(res, error, error.message, 500);
+  }
+};
+
+exports.exportSelectedPdf = async (req, res) => {
+  try {
+    const result = await service.exportPDF({ leadIds: req.body?.leadIds || [] }, req.user, req.leadAccessFilter);
+    return responseHandler.success(res, result, "PDF file generated successfully!", 200);
+  } catch (error) {
+    console.error('Export Selected PDF Error:', error);
+    return responseHandler.error(res, error, error.message, 500);
+  }
+};
 
 
 

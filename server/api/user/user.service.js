@@ -219,7 +219,7 @@ exports.updateDepartment = async (contentId, { name, bio, isActive,
   assignedSRPORTFOLIOMANAGER, assignedPORTFOLIOMANAGER, assignedASPORTFOLIOMANAGER, assignedSRBDE, assignedBDE,
   assignedTL, assignedAD,
   assignedAGM, assignedGM, assignedAVP,
-  assignedVP, assignedVertical, password, email, phone, bookingStatus }, user) => {
+  assignedVP, assignedVertical, password, email, phone, bookingStatus, role }, user) => {
   try {
     // First check if user exists
     const existingUser = await UserModel.findById(contentId);
@@ -251,8 +251,64 @@ exports.updateDepartment = async (contentId, { name, bio, isActive,
       }
     }
 
+    // ---- Role (designation) change: validate & compute hierarchy migration ----
+    const roleChanged = !!role && role !== existingUser.role;
+    let roleUnset = {};
+    let reportMigration = null;
+    if (roleChanged) {
+      const { ROLE_SEQUENCE, SUPERVISOR_FIELD_MAP } = require('../../config/constants/roleHierarchyMap');
+      const protectedRoles = [userRoles.SUPER_ADMIN, 'Support Admin', 'Support'];
+
+      if (!ROLE_SEQUENCE.includes(role) || role === userRoles.SUPER_ADMIN) {
+        throw new Error('Invalid role');
+      }
+      if (protectedRoles.includes(existingUser.role)) {
+        throw new Error('Role of this user cannot be changed');
+      }
+      if (String(existingUser._id) === String(user._id)) {
+        throw new Error('You cannot change your own role');
+      }
+      if (String(existingUser.companyId) !== String(user.companyId)) {
+        throw new Error('User not found');
+      }
+
+      const newIdx = ROLE_SEQUENCE.indexOf(role);
+      const oldField = SUPERVISOR_FIELD_MAP[existingUser.role];
+      const newField = SUPERVISOR_FIELD_MAP[role];
+
+      // 1) Team members of this user: their pointer (assigned<OldRole>) must move to assigned<NewRole>
+      if (oldField) {
+        const reports = await UserModel.find({ [oldField]: contentId }, '_id role').lean();
+        if (reports.length > 0) {
+          if (!newField) {
+            throw new Error('This user has team members. Reassign them before changing role to Employee.');
+          }
+          const invalid = reports.find((r) => ROLE_SEQUENCE.indexOf(r.role) <= newIdx);
+          if (invalid) {
+            throw new Error('New role must be higher than all of its team members. Reassign team members first.');
+          }
+          const conflict = await UserModel.countDocuments({
+            _id: { $in: reports.map((r) => r._id) },
+            [newField]: { $exists: true, $nin: [null, contentId, existingUser._id] }
+          });
+          if (conflict > 0) {
+            throw new Error('Some team members are already assigned to another user of the new role. Reassign them first.');
+          }
+          reportMigration = { ids: reports.map((r) => r._id), oldField, newField };
+        }
+      }
+
+      // 2) This user's own superiors: keep only superiors who are still above the new role
+      Object.entries(SUPERVISOR_FIELD_MAP).forEach(([supRole, field]) => {
+        if (ROLE_SEQUENCE.indexOf(supRole) >= newIdx) {
+          roleUnset[field] = '';
+        }
+      });
+    }
+
     // Prepare update data
     const updateData = {
+      ...(roleChanged && { role }),
       ...(name && { name }),
       ...(bio && { bio }),
       ...(isActive !== undefined && { isActive }),
@@ -281,10 +337,15 @@ exports.updateDepartment = async (contentId, { name, bio, isActive,
       updateData.passwordExpiry = new Date(new Date().setDate(new Date().getDate() + 10));
     }
 
+    // Don't unset a superior field that is being set in this same request
+    Object.keys(roleUnset).forEach((f) => { if (updateData[f] !== undefined) delete roleUnset[f]; });
+    const updateOps = { $set: updateData };
+    if (Object.keys(roleUnset).length > 0) updateOps.$unset = roleUnset;
+
     // Update user with validated fields using contentId
     const updatedUser = await UserModel.findByIdAndUpdate(
       contentId,  // Using contentId instead of user._id
-      { $set: updateData },
+      updateOps,
       {
         new: true,
         select: '-hashedPassword -hashSalt -otp -otpExpiry -resetPasswordToken',
@@ -294,6 +355,14 @@ exports.updateDepartment = async (contentId, { name, bio, isActive,
 
     if (!updatedUser) {
       throw new Error('Error updating user');
+    }
+
+    // Move team members' supervisor pointer to the new role's field so hierarchy/lead access stays intact
+    if (reportMigration) {
+      await UserModel.updateMany(
+        { _id: { $in: reportMigration.ids } },
+        { $set: { [reportMigration.newField]: contentId }, $unset: { [reportMigration.oldField]: '' } }
+      );
     }
 
     return updatedUser;

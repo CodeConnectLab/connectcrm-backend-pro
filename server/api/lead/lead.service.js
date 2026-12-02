@@ -14,6 +14,50 @@ const GeoLocationModel = require('../geoLocation/geoLocation.model');
 const userRoles = require('../../config/constants/userRoles')
 const BookingModel = require('../booking/booking.model');
 const { sendNewLeadNotification } = require('../notificationSetting/sendnewleadNotification');
+
+const momentTz = require('moment-timezone');
+const LEAD_DATE_TIMEZONE = 'Asia/Kolkata';
+const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+// Start/end of a day. "YYYY-MM-DD" (sent by web) uses the India day (IST).
+// Any other format keeps the old UTC behaviour so older clients are not affected.
+const toDayBoundary = (value, isEnd) => {
+    if (!value) return null;
+    const str = String(value).trim();
+    if (DATE_ONLY_REGEX.test(str)) {
+        const day = momentTz.tz(str, 'YYYY-MM-DD', true, LEAD_DATE_TIMEZONE);
+        if (day.isValid()) {
+            return (isEnd ? day.endOf('day') : day.startOf('day')).toDate();
+        }
+    }
+    const date = new Date(str);
+    if (isNaN(date.getTime())) return null;
+    if (isEnd) {
+        date.setUTCHours(23, 59, 59, 999);
+    } else {
+        date.setUTCHours(0, 0, 0, 0);
+    }
+    return date;
+};
+
+// Range from start and/or end date (either one alone also works)
+const buildDayRange = (startDate, endDate) => {
+    const range = {};
+    const start = toDayBoundary(startDate, false);
+    const end = toDayBoundary(endDate, true);
+    if (start) range.$gte = start;
+    if (end) range.$lte = end;
+    return Object.keys(range).length ? range : null;
+};
+
+// startDate/endDate = follow-up date (old param names, used by web + app)
+// createdStartDate/createdEndDate = lead created date
+const applyLeadDateFilters = (query, { startDate, endDate, createdStartDate, createdEndDate } = {}) => {
+    const followUpRange = buildDayRange(startDate, endDate);
+    if (followUpRange) query.followUpDate = followUpRange;
+    const createdRange = buildDayRange(createdStartDate, createdEndDate);
+    if (createdRange) query.createdAt = createdRange;
+};
 ////////  lead Save 
 exports.createLeadByCompany = async (res,data, user) => {
     try {
@@ -187,6 +231,8 @@ exports.getAllLeadsByCompany = async ({leadAccessFilter},params, user) => {
             productService,
             startDate,
             endDate,
+            createdStartDate,
+            createdEndDate,
             sortBy = 'createdAt',
             sortOrder = 'desc'
         } = params;
@@ -212,6 +258,8 @@ exports.getAllLeadsByCompany = async ({leadAccessFilter},params, user) => {
                 productService,
                 startDate,
                 endDate,
+                createdStartDate,
+                createdEndDate,
                 sortBy,
                 sortOrder
             }
@@ -272,17 +320,8 @@ const getAllLeadByCompanyWithPagination = async (
       // }
 
       // Add date range filter if provided
-      if (filters.startDate && filters.endDate) {
-        const start = new Date(filters.startDate)
-        start.setUTCHours(0, 0, 0, 0)
-        const end = new Date(filters.endDate)
-        end.setUTCHours(23, 59, 59, 999)
-
-        query.followUpDate = {
-          $gte: start,
-          $lte: end
-        }
-      }
+      // Follow-up date (startDate/endDate) and created date filters, IST day range
+      applyLeadDateFilters(query, filters);
 
       // Add specific filters if provided
       if (filters?.leadStatus) {
@@ -414,8 +453,10 @@ exports.getAllFollowupLeadsByCompany = async ({leadAccessFilter},params, user) =
             productService,
             startDate,
             endDate,
-            sortBy = 'followUpDate',
-            sortOrder = 'asc'
+            createdStartDate,
+            createdEndDate,
+            sortBy = 'updatedAt',
+            sortOrder = 'desc'
         } = params;
 
         const data = await getAllFollowupLeadByCompanyWithPagination(
@@ -433,6 +474,8 @@ exports.getAllFollowupLeadsByCompany = async ({leadAccessFilter},params, user) =
                 productService,
                 startDate,
                 endDate,
+                createdStartDate,
+                createdEndDate,
                 sortBy,
                 sortOrder
             }
@@ -507,17 +550,8 @@ const getAllFollowupLeadByCompanyWithPagination = async (
       // }
 
       // Add date range filter if provided
-      if (filters.startDate && filters.endDate) {
-        const start = new Date(filters.startDate)
-        start.setUTCHours(0, 0, 0, 0)
-        const end = new Date(filters.endDate)
-        end.setUTCHours(23, 59, 59, 999)
-
-        query.followUpDate = {
-          $gte: start,
-          $lte: end
-        }
-      }
+      // Follow-up date (startDate/endDate) and created date filters, IST day range
+      applyLeadDateFilters(query, filters);
 
       // Add specific filters if provided
       if (filters.leadStatus) {
@@ -608,6 +642,8 @@ exports.getAllImportedLeadsByCompany = async ({leadAccessFilter},params, user) =
             productService,
             startDate,
             endDate,
+            createdStartDate,
+            createdEndDate,
             sortBy = 'createdAt',
             sortOrder = 'desc'
         } = params;
@@ -627,6 +663,8 @@ exports.getAllImportedLeadsByCompany = async ({leadAccessFilter},params, user) =
                 productService,
                 startDate,
                 endDate,
+                createdStartDate,
+                createdEndDate,
                 sortBy,
                 sortOrder
             }
@@ -695,17 +733,8 @@ const getAllImportedLeadsByCompanyWithPagination = async (
     // }
 
     // Add date range filter if provided
-    if (filters.startDate && filters.endDate) {
-      const start = new Date(filters.startDate)
-      start.setUTCHours(0, 0, 0, 0)
-      const end = new Date(filters.endDate)
-      end.setUTCHours(23, 59, 59, 999)
-
-      query.followUpDate = {
-        $gte: start,
-        $lte: end
-      }
-    }
+    // Follow-up date (startDate/endDate) and created date filters, IST day range
+    applyLeadDateFilters(query, filters);
 
     // Add specific filters if provided
     if (filters.leadStatus) {
@@ -796,6 +825,8 @@ exports.getAllOutsourcedLeadsByCompany = async ({leadAccessFilter},params, user)
             productService,
             startDate,
             endDate,
+            createdStartDate,
+            createdEndDate,
             sortBy = 'followUpDate',
             sortOrder = 'asc'
         } = params;
@@ -815,6 +846,8 @@ exports.getAllOutsourcedLeadsByCompany = async ({leadAccessFilter},params, user)
                 productService,
                 startDate,
                 endDate,
+                createdStartDate,
+                createdEndDate,
                 sortBy,
                 sortOrder
             }
@@ -889,17 +922,8 @@ const getAllOutsourcedLeadsByCompanyWithPagination = async (
       // }
        
         // Add date range filter if provided
-        if (filters.startDate && filters.endDate) {
-            const start = new Date(filters.startDate);
-            start.setUTCHours(0, 0, 0, 0);
-            const end = new Date(filters.endDate);
-            end.setUTCHours(23, 59, 59, 999);
-
-            query.followUpDate = {
-                $gte: start,
-                $lte: end
-            };
-        }
+        // Follow-up date (startDate/endDate) and created date filters, IST day range
+        applyLeadDateFilters(query, filters);
 
         // Add specific filters if provided
         if (filters.leadStatus) {
@@ -1219,9 +1243,12 @@ exports.bulkUpdateLeads = async (data, user) => {
         const { leadIds, assignedAgent, leadStatus } = data;
         // Build update object
         const updateData = {};
-        if (assignedAgent) updateData.assignedAgent = new Types.ObjectId(assignedAgent);
+        if (assignedAgent) {
+            updateData.assignedAgent = new Types.ObjectId(assignedAgent);
+            // Re-assignment: lead is "new" again for the new agent (until they comment/update)
+            updateData.leadUpdated = false;
+        }
         if (leadStatus) updateData.leadStatus = new Types.ObjectId(leadStatus);
-        updateData.leadUpdated=false;
 
         // Update multiple documents
         const result = await Lead.updateMany(
@@ -1233,11 +1260,13 @@ exports.bulkUpdateLeads = async (data, user) => {
             { new: true }
         );
         //// send notification to assigned agent that new lead is assigned to them
+        if (assignedAgent) {
           sendNewLeadNotification(assignedAgent,  user.companyId).then((result)=>{
             console.log("New lead notification sent successfully to assigned agent");
           }).catch((error)=>{
             console.error('Error sending new lead notification:', error);
           });
+        }
         /// send new lead notification to assigned agent
         return { 
             modifiedCount: result.modifiedCount,
@@ -1367,23 +1396,30 @@ exports.exportExcel1 = async (data, user) => {
     }
 };
 ///////////  export excel file
-exports.exportExcel = async (data, user) => {
+exports.exportExcel = async (data, user, leadAccessFilter) => {
     try {
-        const { status, productService, source, assignedAgent, startDate, endDate } = data;
-        const query = { companyId: user.companyId };
+        const { status, productService, source, assignedAgent, startDate, endDate, createdStartDate, createdEndDate, leadIds } = data;
+        // leadAccessFilter is only passed by the "export selected" (POST) route
+        const query = { companyId: user.companyId, ...(leadAccessFilter || {}) };
+
+        // Export only the selected leads when ids are given
+        if (leadIds !== undefined) {
+            const selectedIds = (Array.isArray(leadIds) ? leadIds : String(leadIds).split(','))
+                .map(id => String(id).trim())
+                .filter(id => Types.ObjectId.isValid(id))
+                .map(id => new Types.ObjectId(id));
+            if (selectedIds.length === 0) {
+                throw new Error('Please select leads to export');
+            }
+            if (selectedIds.length > 5000) {
+                throw new Error('You can export up to 5000 selected leads at a time');
+            }
+            query._id = { $in: selectedIds };
+        }
 
         // Add date range filter if provided
-        if (startDate && endDate) {
-            const start = new Date(startDate);
-            start.setUTCHours(0, 0, 0, 0);
-            const endDt = new Date(endDate);
-            endDt.setUTCHours(23, 59, 59, 999);
-
-            query.followUpDate = {
-                $gte: start,
-                $lte: endDt
-            };
-        }
+        // Follow-up date (startDate/endDate) and created date filters, IST day range
+        applyLeadDateFilters(query, { startDate, endDate, createdStartDate, createdEndDate });
 
         // Add specific filters if provided
         if (status) {
@@ -1598,22 +1634,29 @@ exports.exportPDF1 = async (data, user) => {
 };
 
 ////////   export Pdf file
-exports.exportPDF = async (data, user) => {
+exports.exportPDF = async (data, user, leadAccessFilter) => {
   try {
-    const { status, productService, source, assignedAgent, startDate, endDate } = data;
-    const query = { companyId: user.companyId };
-    // Add date range filter if provided
-    if (startDate && endDate) {
-      const start = new Date(startDate);
-      start.setUTCHours(0, 0, 0, 0);
-      const endDt = new Date(endDate);
-      endDt.setUTCHours(23, 59, 59, 999);
+    const { status, productService, source, assignedAgent, startDate, endDate, createdStartDate, createdEndDate, leadIds } = data;
+    // leadAccessFilter is only passed by the "export selected" (POST) route
+    const query = { companyId: user.companyId, ...(leadAccessFilter || {}) };
 
-      query.followUpDate = {
-        $gte: start,
-        $lte: endDt
-      };
+    // Export only the selected leads when ids are given
+    if (leadIds !== undefined) {
+        const selectedIds = (Array.isArray(leadIds) ? leadIds : String(leadIds).split(','))
+            .map(id => String(id).trim())
+            .filter(id => Types.ObjectId.isValid(id))
+            .map(id => new Types.ObjectId(id));
+        if (selectedIds.length === 0) {
+            throw new Error('Please select leads to export');
+        }
+        if (selectedIds.length > 5000) {
+            throw new Error('You can export up to 5000 selected leads at a time');
+        }
+        query._id = { $in: selectedIds };
     }
+    // Add date range filter if provided
+    // Follow-up date (startDate/endDate) and created date filters, IST day range
+    applyLeadDateFilters(query, { startDate, endDate, createdStartDate, createdEndDate });
 
     // Add specific filters if provided
     if (status) {
