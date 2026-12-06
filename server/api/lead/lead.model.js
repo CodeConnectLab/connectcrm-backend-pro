@@ -92,6 +92,13 @@ const leadSchema = new mongoose.Schema({
     type:Boolean,
     default:false
   },
+  // Set when a lead is transferred (re-assigned) to an employee: such a lead is
+  // shown in that employee's "New Leads" until the employee updates it, whatever
+  // way it was originally added (manual / import / third party).
+  transferredNew:{
+    type:Boolean,
+    default:false
+  },
   leadWonAmount: {
     type: Number,
     default: 0,

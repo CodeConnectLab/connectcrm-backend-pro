@@ -167,20 +167,20 @@ const topMetricss = async (leadAccessFilter,start, end, user) => {
 
     // Imported Leads
     LeadModel.countDocuments({ ...baseQuery, leadAddType:
-       'Import', leadUpdated:false, leadStatus: { $in: importedStatusIds } }),
+       'Import', leadUpdated:false, transferredNew: { $ne: true }, leadStatus: { $in: importedStatusIds } }),
     LeadModel.countDocuments({ ...previousQuery, leadAddType:
-       'Import', leadUpdated:false, leadStatus: { $in: importedStatusIds } }),
+       'Import', leadUpdated:false, transferredNew: { $ne: true }, leadStatus: { $in: importedStatusIds } }),
 
     // Outsourced Leads
     LeadModel.countDocuments({ ...baseQuery, 
-      leadAddType: 'ThirdParty', 
+      $and: [{ $or: [{ leadAddType: 'ThirdParty' }, { transferredNew: true }] }],
       leadUpdated:false,
       // leadSource : new mongoose.Types.ObjectId('67b9761e239b25980850a707')
       //  leadStatus: { $in: OutSourcedStatusIds } 
       }),
     LeadModel.countDocuments({
       ...previousQuery,
-      leadAddType: 'ThirdParty',
+      $and: [{ $or: [{ leadAddType: 'ThirdParty' }, { transferredNew: true }] }],
       leadUpdated:false,
       // leadSource : new mongoose.Types.ObjectId('67b9761e239b25980850a707')
     //  leadStatus: { $in: OutSourcedStatusIds }

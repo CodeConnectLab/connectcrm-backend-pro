@@ -6,6 +6,7 @@ const mailer = require("../../mailer/index")
 const verificationTokensService = require("../verificationTokens/verificationTokens.service");
 const userModel = require("../user/user.model");
 const OTPVerification = require("./otpVerification");
+const salesCoordinator = require("../../middleware/salesCoordinator");
 
 
 exports.logIn = async (res,{
@@ -177,6 +178,11 @@ exports.isAuthenticated = ({ skipAuth, adminOnly,adminandsupport,logout }) => {
             } 
               // access also for support with admin
             req.user = userObj
+            // Sales Coordinator: view-only, masked mobile numbers (see middleware/salesCoordinator.js)
+            if (salesCoordinator.isSalesCoordinator(userObj)) {
+                const ok = await salesCoordinator.guardRequest(req, res, userObj);
+                if (!ok) return;
+            }
             next()
         } catch (error) {
             return responseHandler.error(res, error, error.message, 401)

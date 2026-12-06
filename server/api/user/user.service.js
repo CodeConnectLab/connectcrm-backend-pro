@@ -132,7 +132,7 @@ exports.createSupportUser = async (res,{ name, email, role, password, phone, isA
   assignedSRBDE,
   assignedBDE,
   assignedAD, assignedAGM, assignedGM,
-  assignedAVP, assignedVP, assignedVertical, bookingStatus }, user) => {
+  assignedAVP, assignedVP, assignedVertical, bookingStatus, leadViewRoles }, user) => {
   try {
     let emailExists = await UserModel.find({ email }).lean()
 
@@ -166,6 +166,8 @@ exports.createSupportUser = async (res,{ name, email, role, password, phone, isA
       assignedVP,
       bookingStatus: bookingStatus,
       assignedVertical,
+      // Sales Coordinator: which roles' leads this user can view (empty = none)
+      ...(role === userRoles.SALES_COORDINATOR && { leadViewRoles: Array.isArray(leadViewRoles) ? leadViewRoles : [] }),
       isActive,
       hashedPassword: getHashedPassword(randPassword, userSalt),
       passowrdExpiry: new Date(new Date().setDate(new Date().getDate() + 10)),
@@ -219,7 +221,7 @@ exports.updateDepartment = async (contentId, { name, bio, isActive,
   assignedSRPORTFOLIOMANAGER, assignedPORTFOLIOMANAGER, assignedASPORTFOLIOMANAGER, assignedSRBDE, assignedBDE,
   assignedTL, assignedAD,
   assignedAGM, assignedGM, assignedAVP,
-  assignedVP, assignedVertical, password, email, phone, bookingStatus, role }, user) => {
+  assignedVP, assignedVertical, password, email, phone, bookingStatus, role, leadViewRoles }, user) => {
   try {
     // First check if user exists
     const existingUser = await UserModel.findById(contentId);
@@ -326,7 +328,9 @@ exports.updateDepartment = async (contentId, { name, bio, isActive,
       ...(assignedVP && { assignedVP }),
       ...(assignedVertical && { assignedVertical }),
       ...(email && { email }),
-      ...(phone && { phone })
+      ...(phone && { phone }),
+      // only meaningful for a Sales Coordinator
+      ...(existingUser.role === userRoles.SALES_COORDINATOR && Array.isArray(leadViewRoles) && { leadViewRoles })
     };
 
     // Handle password update if provided
@@ -587,6 +591,43 @@ exports.getUserTree = async (userId, user) => {
   }
 }
 
+// Overview for the Sales Coordinator: flat list of the permitted employees with their lead counts
+const getCoordinatorOverview = async (user) => {
+  const { getPermittedAgentIds } = require('../../middleware/salesCoordinator');
+  const { buildLeadStatsMap } = require('../../utility/getAllSubordinateUserIds');
+  const ids = await getPermittedAgentIds(user);
+  const people = await UserModel.find({ _id: { $in: ids } }, '_id name role').sort({ name: 1 }).lean();
+  const statsMap = (await buildLeadStatsMap({ companyId: user.companyId, userIds: ids })) || {};
+  const zero = { totalAssigned: 0, followUp: 0, closed: 0, lost: 0 };
+  const hierarchy = people.map((p) => ({
+    _id: p._id,
+    name: p.name,
+    role: p.role,
+    totalSubordinates: 0,
+    children: [],
+    leadStats: statsMap[String(p._id)] || { ...zero }
+  }));
+  const counts = {};
+  people.forEach((p) => { counts[p.role] = (counts[p.role] || 0) + 1; });
+  const total = hierarchy.reduce(
+    (acc, n) => ({
+      totalAssigned: acc.totalAssigned + n.leadStats.totalAssigned,
+      followUp: acc.followUp + n.leadStats.followUp,
+      closed: acc.closed + n.leadStats.closed,
+      lost: acc.lost + n.leadStats.lost
+    }),
+    { ...zero }
+  );
+  return {
+    user: { _id: user._id, name: user.name, role: user.role, companyId: user.companyId },
+    descendantRoles: user.leadViewRoles || [],
+    totalSubordinates: people.length,
+    summaryByRole: Object.keys(counts).map((role) => ({ role, count: counts[role] })),
+    hierarchy,
+    leadStats: total
+  };
+};
+
 exports.getSubordinatesOverview = async (user) => {
   try {
     const currentUser = await UserModel.findById(user._id)
@@ -595,6 +636,11 @@ exports.getSubordinatesOverview = async (user) => {
 
     if (!currentUser) {
       throw new Error('User not found');
+    }
+
+    // Sales Coordinator: no reporting line; the "team" is every employee of the roles granted to it
+    if (currentUser.role === userRoles.SALES_COORDINATOR) {
+      return await getCoordinatorOverview(user);
     }
 
     const hierarchyData = await getSubordinateHierarchy({
@@ -638,6 +684,7 @@ exports.listUsers = async ({ }, user) => {
         assignedVP:1,
         assignedVertical:1,
         bookingStatus:1,
+        leadViewRoles:1,
         companyId: 1,
         phone: 1,
         isEmailVerified: 1,
@@ -647,6 +694,15 @@ exports.listUsers = async ({ }, user) => {
         createdAt: 1,
       }
     ).sort({ name: 1 }); // Sort by name;
+  }
+  /////// Sales Coordinator: only the people whose leads it may see (no phone / email)
+  if (user.role == userRoles.SALES_COORDINATOR) {
+    const { GRANTABLE_ROLES } = require('../../middleware/salesCoordinator');
+    const roles = (Array.isArray(user.leadViewRoles) ? user.leadViewRoles : []).filter((r) => GRANTABLE_ROLES.includes(r));
+    return UserModel.find(
+      { companyId: user.companyId, role: { $in: roles }, deleted: { $ne: true } },
+      { name: 1, role: 1, companyId: 1, isActive: 1, deleted: 1, createdAt: 1 }
+    ).sort({ name: 1 });
   }
   /////// for employees 
   if (user.role == userRoles.USER) {

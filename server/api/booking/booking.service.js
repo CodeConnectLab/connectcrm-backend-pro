@@ -219,10 +219,16 @@ exports.getBookingDetails = async (bookingId, user) => {
 exports.getBookingList = async (queryParams, user) => {
     try {
         const {
-            page, limit, sortBy, sortOrder, search, startDate, endDate, ...references
+            page, limit, sortBy, sortOrder, search, startDate, endDate, bookingStatus, ...references
         } = queryParams;
 
         const query = { companyId: user.companyId ,updatedStatus:true };
+
+        // bookingStatus (e.g. "cancelled" for the Cancelled Bookings screen) is a
+        // field of the booking itself, not of its `reference` (people) block
+        if (bookingStatus) {
+            query.bookingStatus = bookingStatus;
+        }
 
         if (search) {
             query.$or = [

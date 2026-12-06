@@ -50,8 +50,11 @@ exports.createSupportUser = {
       USER_ROLES.GM,
       USER_ROLES.AVP,
       USER_ROLES.VP,
-      USER_ROLES.VERTICAL
+      USER_ROLES.VERTICAL,
+      USER_ROLES.SALES_COORDINATOR
     ),
+    // Sales Coordinator only: roles whose employees' leads can be viewed
+    leadViewRoles: Joi.array().items(Joi.string().valid(...['Vertical','AD','VP','AVP','GM','AGM','Team Leader','Sr. Portfolio Manager','Portfolio Manager','As. Portfolio Manager','Sr. BDE','BDE','Employee'])).optional(),
     password: Joi.string().allow(null),
     name: Joi.string().allow(null),
     phone: Joi.string().allow(null),
@@ -111,6 +114,7 @@ exports.updateMe={
     assignedSRBDE:Joi.string().allow('', null).optional(),
     assignedBDE:Joi.string().allow('', null).optional(),
      bookingStatus: Joi.boolean().optional(),
+    leadViewRoles: Joi.array().items(Joi.string().valid(...['Vertical','AD','VP','AVP','GM','AGM','Team Leader','Sr. Portfolio Manager','Portfolio Manager','As. Portfolio Manager','Sr. BDE','BDE','Employee'])).optional(),
     role: Joi.string().valid('Vertical','AD','VP','AVP','GM','AGM','Team Leader','Sr. Portfolio Manager','Portfolio Manager','As. Portfolio Manager','Sr. BDE','BDE','Employee').optional(),
   }).min(1)
 }

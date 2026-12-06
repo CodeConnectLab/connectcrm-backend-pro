@@ -15,7 +15,10 @@ module.exports = {
     SR_BDE: "Sr. BDE",
     BDE: "BDE",
 
-    USER: "Employee"
+    USER: "Employee",
+
+    // Separate role: read-only view of the leads of the roles chosen in `leadViewRoles`
+    SALES_COORDINATOR: "Sales Coordinator"
   };
 
 

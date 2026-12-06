@@ -452,5 +452,6 @@ const getSubordinateHierarchy = async ({ userId, role, companyId }) => {
 
 module.exports = {
   getAllSubordinateUserIds,
-  getSubordinateHierarchy
+  getSubordinateHierarchy,
+  buildLeadStatsMap
 };

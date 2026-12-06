@@ -26,6 +26,7 @@ exports.getBookingList = (req, res) => {
         page: parseInt(req.query.page) || 1,
         limit: parseInt(req.query.limit) || 10,
         search: req.query.search,
+        bookingStatus: req.query.bookingStatus,
         employee: req.query.employee,
         tlcp: req.query.tlcp,
         avp: req.query.avp,

@@ -1,6 +1,7 @@
 const User = require('../api/user/user.model');
 const {userRoles} = require('../config/constants');
 const { SUPERVISOR_FIELD_MAP } = require('../config/constants/roleHierarchyMap');
+const { getPermittedAgentIds } = require('./salesCoordinator');
 
 const getAllChildUserIds1 = async (userId, role) => {
   const field = SUPERVISOR_FIELD_MAP[role];
@@ -51,6 +52,9 @@ const leadAccessMiddleware = async (req, res, next) => {
 
     if (role === userRoles.SUPER_ADMIN) {
       req.leadAccessFilter = {}; // Super Admin can see all leads
+    } else if (role === userRoles.SALES_COORDINATOR) {
+      // only the employees of the roles granted to this user (nobody if none granted)
+      req.leadAccessFilter = { assignedAgent: { $in: await getPermittedAgentIds(req.user) } };
     } else if (role === userRoles.USER) {
       req.leadAccessFilter = { assignedAgent: _id };
     } else {

@@ -13,7 +13,8 @@ const userRoles = {
     AS_PORTFOLIO_MANAGER: "As. Portfolio Manager",
     SR_BDE: "Sr. BDE",
     BDE: "BDE",
-    USER: "Employee"
+    USER: "Employee",
+    SALES_COORDINATOR: "Sales Coordinator"
   };
   
 

@@ -712,6 +712,7 @@ const getAllImportedLeadsByCompanyWithPagination = async (
       leadStatus: { $in: statusIds }, // Only include leads with status that have showFollowUp true
       leadUpdated:false,
       leadAddType: 'Import',
+      transferredNew: { $ne: true }, // a transferred lead is shown in New Leads instead
       ...leadAccessFilter,
     }
     // Add assignedAgent filter only for User role
@@ -900,7 +901,8 @@ const getAllOutsourcedLeadsByCompanyWithPagination = async (
           //     { leadStatus: { $exists: false } }  // Jis lead ka leadStatus field hi na ho
           // ],
             leadUpdated:false,
-            leadAddType:'ThirdParty',
+            // New Leads = third-party leads + leads transferred to this employee
+            $and: [{ $or: [{ leadAddType: 'ThirdParty' }, { transferredNew: true }] }],
             ...leadAccessFilter,
         };
         // Add assignedAgent filter only for User role
@@ -1247,6 +1249,7 @@ exports.bulkUpdateLeads = async (data, user) => {
             updateData.assignedAgent = new Types.ObjectId(assignedAgent);
             // Re-assignment: lead is "new" again for the new agent (until they comment/update)
             updateData.leadUpdated = false;
+            updateData.transferredNew = true; // so it shows in the new agent's "New Leads" for every lead type
         }
         if (leadStatus) updateData.leadStatus = new Types.ObjectId(leadStatus);
 

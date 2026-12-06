@@ -24,7 +24,7 @@ const UserSchema = new Schema({
     type: String,
     required: true,
     enum: ['Super Admin', 'Vertical', 'AD', 'VP', 'AVP', 'GM', 'AGM', 'Team Leader', 'Sr. Portfolio Manager',
-      'Portfolio Manager','As. Portfolio Manager','Sr. BDE','BDE', 'Employee'],
+      'Portfolio Manager','As. Portfolio Manager','Sr. BDE','BDE', 'Employee', 'Sales Coordinator'],
     default: 'Employee'
   },
   companyId: {
@@ -58,6 +58,8 @@ const UserSchema = new Schema({
   assignedAVP: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   assignedVP: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   assignedVertical: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+  // Only used by the "Sales Coordinator" role: roles whose employees' leads this user may view
+  leadViewRoles: { type: [String], default: undefined },
   //////// add new again
  assignedSRPORTFOLIOMANAGER: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   assignedPORTFOLIOMANAGER: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
