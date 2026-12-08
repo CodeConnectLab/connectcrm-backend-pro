@@ -43,6 +43,39 @@ const resolveTotalReceived = (paymentDetails, totalReceived) =>
     Array.isArray(paymentDetails) && paymentDetails.length > 0
         ? calculateReceivedAmount(paymentDetails)
         : totalReceived;
+// Web and app send these reference names; the schema stores them under other keys.
+// Without this mapping those five people were silently dropped on save.
+const REFERENCE_ALIASES = {
+    bde: 'BDE',
+    srBDE: 'SR_BDE',
+    asPortfolioManager: 'AS_PORTFOLIO_MANAGER',
+    portfolioManager: 'PORTFOLIO_MANAGER',
+    srPortfolioManager: 'SR_PORTFOLIO_MANAGER'
+};
+
+const toStoredReference = (reference) => {
+    if (!reference || typeof reference !== 'object') return reference;
+    const stored = {};
+    Object.entries(reference).forEach(([key, value]) => {
+        if (value) stored[REFERENCE_ALIASES[key] || key] = value;
+    });
+    return stored;
+};
+
+// give the screens the same names they sent
+const withReferenceAliases = (booking) => {
+    const plain = booking && typeof booking.toObject === 'function' ? booking.toObject() : booking;
+    if (plain?.reference) {
+        Object.entries(REFERENCE_ALIASES).forEach(([alias, key]) => {
+            if (plain.reference[key]) plain.reference[alias] = plain.reference[key];
+        });
+    }
+    return plain;
+};
+
+// removed bookings are hidden everywhere
+const NOT_DELETED = { $ne: true };
+
 // Add Booking
 exports.addBooking = async (body, user, res) => {
     try {
@@ -104,7 +137,7 @@ exports.addBooking = async (body, user, res) => {
             paymentplan,
             bsp1,
             schem,
-            reference,
+            reference: toStoredReference(reference),
             paymentDetails,
             BSP,
             GST,
@@ -143,7 +176,7 @@ exports.updateBooking = async (bookingId, body, user) => {
             bookingStatus } = body;
         assertValidPayments(paymentDetails);
         const updatedBooking = await BookingModel.findOneAndUpdate(
-            { _id: bookingId, companyId: user.companyId },
+            { _id: bookingId, companyId: user.companyId, isDeleted: NOT_DELETED },
             {
                 customer,
                 projectName,
@@ -157,7 +190,7 @@ exports.updateBooking = async (bookingId, body, user) => {
                 paymentplan,
                 bsp1,
                 schem,
-                reference,
+                reference: toStoredReference(reference),
                 paymentDetails,
                 BSP,
                 GST,
@@ -188,7 +221,7 @@ exports.updateBooking = async (bookingId, body, user) => {
 // Get Booking Details
 exports.getBookingDetails = async (bookingId, user) => {
     try {
-        const booking = await BookingModel.findOne({ _id: bookingId, companyId: user.companyId })
+        const booking = await BookingModel.findOne({ _id: bookingId, companyId: user.companyId, isDeleted: NOT_DELETED })
             .populate('leadId', 'firstName')
             // .populate('unit', 'unitName')
             // .populate('size', 'sizeName')
@@ -210,7 +243,7 @@ exports.getBookingDetails = async (bookingId, user) => {
         if (!booking) {
             throw new Error('Booking not found');
         }
-        return booking;
+        return withReferenceAliases(booking);
     } catch (error) {
         throw new Error('Error fetching booking details: ' + error.message);
     }
@@ -222,7 +255,7 @@ exports.getBookingList = async (queryParams, user) => {
             page, limit, sortBy, sortOrder, search, startDate, endDate, bookingStatus, ...references
         } = queryParams;
 
-        const query = { companyId: user.companyId ,updatedStatus:true };
+        const query = { companyId: user.companyId ,updatedStatus:true, isDeleted: NOT_DELETED };
 
         // bookingStatus (e.g. "cancelled" for the Cancelled Bookings screen) is a
         // field of the booking itself, not of its `reference` (people) block
@@ -271,7 +304,7 @@ exports.getNewBooking = async (queryParams, user) => {
             page, limit, sortBy, sortOrder, search, startDate, endDate, ...references
         } = queryParams;
 
-        const query = { companyId: user.companyId ,updatedStatus:false };
+        const query = { companyId: user.companyId ,updatedStatus:false, isDeleted: NOT_DELETED };
 
         if (search) {
             query.$or = [
@@ -417,6 +450,7 @@ exports.getUpcomingBooking = async (queryParams, user) => {
         // overdue, due today and all future dues
         const match = {
             companyId: toObjectId(user.companyId),
+            isDeleted: NOT_DELETED,
             bookingStatus: { $ne: 'cancelled' },
             paymentDetails: { $elemMatch: { status: 'unpaid' } }
         };
@@ -520,32 +554,32 @@ exports.getBookingOverview = async (user) => {
         const startOfYear = new Date(new Date().getFullYear(), 0, 1);
         const today = new Date();
 
-        const totalBookingsData = await BookingModel.aggregate([{ $match: { companyId } }, { $group: { _id: null, count: { $sum: 1 }, totalAmount: { $sum: '$TSP' } } }]);
+        const totalBookingsData = await BookingModel.aggregate([{ $match: { isDeleted: NOT_DELETED, companyId } }, { $group: { _id: null, count: { $sum: 1 }, totalAmount: { $sum: '$TSP' } } }]);
         const totalBookings = totalBookingsData[0]?.count || 0;
         const totalBookingAmount = totalBookingsData[0]?.totalAmount || 0;
-        const bookingsThisYearData = await BookingModel.aggregate([{ $match: { companyId, bookingDate: { $gte: startOfYear, $lte: today } } }, { $group: { _id: null, count: { $sum: 1 }, totalAmount: { $sum: '$TSP' } } }]);
+        const bookingsThisYearData = await BookingModel.aggregate([{ $match: { isDeleted: NOT_DELETED, companyId, bookingDate: { $gte: startOfYear, $lte: today } } }, { $group: { _id: null, count: { $sum: 1 }, totalAmount: { $sum: '$TSP' } } }]);
         const bookingsThisYear = bookingsThisYearData[0]?.count || 0;
         const bookingsThisYearAmount = bookingsThisYearData[0]?.totalAmount || 0;
-        const bookingsThisMonthData = await BookingModel.aggregate([{ $match: { companyId, bookingDate: { $gte: startOfMonth, $lte: today } } }, { $group: { _id: null, count: { $sum: 1 }, totalAmount: { $sum: '$TSP' } } }]);
+        const bookingsThisMonthData = await BookingModel.aggregate([{ $match: { isDeleted: NOT_DELETED, companyId, bookingDate: { $gte: startOfMonth, $lte: today } } }, { $group: { _id: null, count: { $sum: 1 }, totalAmount: { $sum: '$TSP' } } }]);
         const bookingsThisMonth = bookingsThisMonthData[0]?.count || 0;
         const bookingsThisMonthAmount = bookingsThisMonthData[0]?.totalAmount || 0;
-        const cancelBookingsData = await BookingModel.aggregate([{ $match: { companyId, bookingStatus: 'cancelled' } }, { $group: { _id: null, count: { $sum: 1 }, totalAmount: { $sum: '$TSP' } } }]);
+        const cancelBookingsData = await BookingModel.aggregate([{ $match: { isDeleted: NOT_DELETED, companyId, bookingStatus: 'cancelled' } }, { $group: { _id: null, count: { $sum: 1 }, totalAmount: { $sum: '$TSP' } } }]);
         const cancelBookings = cancelBookingsData[0]?.count || 0;
         const cancelBookingAmount = cancelBookingsData[0]?.totalAmount || 0;
 
         const pendingAmount = await BookingModel.aggregate([
-            { $match: { companyId, bookingStatus: { $ne: 'cancelled' } } },
+            { $match: { isDeleted: NOT_DELETED, companyId, bookingStatus: { $ne: 'cancelled' } } },
             { $group: { _id: null, totalPending: { $sum: { $subtract: ['$TSP', '$totalReceived'] } } } }
         ]);
 
         const pendingThisMonth = await BookingModel.aggregate([
-            { $match: { companyId, bookingDate: { $gte: startOfMonth, $lte: today }, bookingStatus: { $ne: 'cancelled' } } },
+            { $match: { isDeleted: NOT_DELETED, companyId, bookingDate: { $gte: startOfMonth, $lte: today }, bookingStatus: { $ne: 'cancelled' } } },
             { $group: { _id: null, monthPending: { $sum: { $subtract: ['$TSP', '$totalReceived'] } } } }
         ]);
 
         const getRoleData = async (role) => {
             const data = await BookingModel.aggregate([
-                { $match: { companyId } },
+                { $match: { isDeleted: NOT_DELETED, companyId } },
                 {
                     $group: {
                         _id: `$reference.${role}`,
@@ -588,4 +622,14 @@ exports.getBookingOverview = async (user) => {
     }
 }
 
-
+// Super Admin only (see route). Soft delete: hidden from every list and total, data stays.
+exports.deleteBooking = async (bookingId, user) => {
+    if (!mongoose.Types.ObjectId.isValid(String(bookingId))) throw new Error('Invalid booking id');
+    const booking = await BookingModel.findOneAndUpdate(
+        { _id: bookingId, companyId: user.companyId, isDeleted: NOT_DELETED },
+        { isDeleted: true, deletedAt: new Date(), deletedBy: user._id },
+        { new: true }
+    );
+    if (!booking) throw new Error('Booking not found');
+    return { _id: booking._id };
+};

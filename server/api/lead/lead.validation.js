@@ -128,7 +128,21 @@ const leadBaseSchema = {
 
   leadCost: Joi.number().allow(null).optional().messages({
     'number.base': 'Lead cost must be a number'
-  })
+  }),
+
+  // sent while ADDING a lead with a Won / Lost status (used to be rejected as "not allowed")
+  leadWonAmount: Joi.number().allow(null).optional().messages({
+    'number.base': 'Won amount must be a number'
+  }),
+
+  leadLostReasonId: Joi.string()
+    .pattern(/^[0-9a-fA-F]{24}$/)
+    .allow('', null)
+    .optional()
+    .messages({
+      'string.pattern.base': 'Invalid lost reason',
+      'string.base': 'Lost reason must be a string'
+    })
 }
 
 const validationOptions = {
@@ -148,18 +162,7 @@ exports.validateUpdateLead = {
       'string.max': 'Comment cannot exceed 1000 characters',
       'string.base': 'Comment must be a string'
     }),
-    addCalender: Joi.boolean().optional(),
-    leadWonAmount: Joi.number().allow(null).optional().messages({
-      'number.base': 'Lead cost must be a number'
-    }),
-    leadLostReasonId: Joi.string()
-      .pattern(/^[0-9a-fA-F]{24}$/)
-      .allow('' || null)
-      .optional()
-      .messages({
-        'string.pattern.base': 'Invalid lead Loss ID format',
-        'string.base': 'Lead Loss must be a string'
-      })
+    addCalender: Joi.boolean().optional()
   })
 }
 

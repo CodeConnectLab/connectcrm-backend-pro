@@ -14,6 +14,13 @@ exports.updateBooking = (req, res) => {
         .catch((error) => responseHandler.error(res, error, error.message, 500));
 }
 
+//////////  remove booking (soft delete, Super Admin)
+exports.deleteBooking = (req, res) => {
+    return service.deleteBooking(req.params.id, req.user)
+        .then((result) => responseHandler.success(res, result, "Booking removed successfully!", 200))
+        .catch((error) => responseHandler.error(res, error, error.message, 500));
+}
+
 //////////  get booking details
 exports.getBookingDetails = (req, res) => {
     return service.getBookingDetails(req.params.id, req.user)

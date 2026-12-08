@@ -26,6 +26,11 @@ router.put(usersVersion + "/update-booking/:id",
   }),
   controller.updateBooking);
 
+////////// remove booking: Super Admin only (record is hidden, not erased)
+router.delete(usersVersion + "/delete-booking/:id",
+    auth.isAuthenticated({ adminOnly: true }),
+  controller.deleteBooking);
+
 /////// Get booking list
 router.get(usersVersion + "/get-booking-list",
     auth.isAuthenticated({

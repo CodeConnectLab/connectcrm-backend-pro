@@ -80,6 +80,10 @@ const bookingSchema = new mongoose.Schema({
     default: false
   },
   companyId: { type: mongoose.Schema.Types.ObjectId, ref: 'company', required: true },
+  // "Remove booking" (Super Admin): the record is only hidden, never erased
+  isDeleted: { type: Boolean, default: false },
+  deletedAt: { type: Date },
+  deletedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
 bookingSchema.plugin(mongoosePaginate);
 

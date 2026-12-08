@@ -73,7 +73,8 @@ exports.createLeadByCompany = async (res,data, user) => {
                     contactNumber: data.contactNumber,
                 });
                 if (existingLead) {
-                  return res.status(500).json({ message: 'Lead with this contact number already exists' });
+                  // let the controller send this message (it used to answer twice)
+                  throw new Error('Lead with this contact number already exists');
                     // return {
                     //     message: "Lead with this contact number already exists",
                     // };
@@ -82,6 +83,8 @@ exports.createLeadByCompany = async (res,data, user) => {
             }
             bloomFilterManager.addContactNumber(user.companyId, data.contactNumber);
         }
+        // an empty lost reason must not be cast to an ObjectId
+        if (!data.leadLostReasonId) delete data.leadLostReasonId;
         const lead = await Lead.create({
             ...data,
             leadUpdated:true,
