@@ -8,6 +8,7 @@ const {
 const verificationTokensService = require('../verificationTokens/verificationTokens.service')
 const { USER_ROLES } = require('../../config/constants')
 const activityService = require('../activity/activity.service')
+const { isCompanyOwner } = require('../../utility/companyOwner');
 const authService = require('../auth/auth.service')
 const userModel = require('./user.model')
 const companyModel =require('../company/company.model')
@@ -200,7 +201,7 @@ exports.findOne = (query) => {
 }
 
 exports.userMe = async (user) => {
-  return UserModel.findById(user._id).select({
+  const me = await UserModel.findById(user._id).select({
     hashedPassword: 0,
     passowrdExpiry: 0,
     otp: 0,
@@ -209,6 +210,9 @@ exports.userMe = async (user) => {
     hashSalt: 0,
     __v: 0
   })
+  if (!me) return me
+  // tells the apps whether to show owner-only actions (e.g. removing a booking)
+  return { ...me.toObject(), isCompanyOwner: await isCompanyOwner(me) }
 }
 
 exports.updateMe= async ({name,bio},user)=>{

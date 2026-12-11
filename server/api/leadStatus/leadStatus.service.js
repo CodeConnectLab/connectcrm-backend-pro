@@ -197,21 +197,9 @@ exports.updateLeadStatus1 = async (contentId, { showFollowUp,showOutSourced,show
           ).session(session);
         }
   
-        // If lossStatus is being set to true, set all other lossStatus to false for the same company
-        if (lossStatus === true) {
-          await leadStatusModel.updateMany(
-            {
-              companyId: user.companyId,
-              _id: { $ne: contentId },  //// not take this id
-              lossStatus: true,
-              deleted: false
-            },
-            {
-              $set: { lossStatus: false }
-            }
-          ).session(session);
-        }
-  
+        // Several statuses can be marked as Lost (e.g. Not Interested, Junk Lead,
+        // Purchased Other Company), so unlike Won nothing is switched off here.
+
         // Create update object
         const updateFields = {
           ...(name && { name }),

@@ -1,6 +1,7 @@
 const UserModel = require('../user/user.model');
 const BookingModel = require('./booking.model');
 const mongoose = require('mongoose');
+const { isCompanyOwner } = require('../../utility/companyOwner');
 const momentTz = require('moment-timezone');
 const BOOKING_TIMEZONE = 'Asia/Kolkata';
 
@@ -624,6 +625,8 @@ exports.getBookingOverview = async (user) => {
 
 // Super Admin only (see route). Soft delete: hidden from every list and total, data stays.
 exports.deleteBooking = async (bookingId, user) => {
+    // only the company owner (the person who registered the company) may remove a booking
+    if (!(await isCompanyOwner(user))) throw new Error('Only the company owner can remove a booking');
     if (!mongoose.Types.ObjectId.isValid(String(bookingId))) throw new Error('Invalid booking id');
     const booking = await BookingModel.findOneAndUpdate(
         { _id: bookingId, companyId: user.companyId, isDeleted: NOT_DELETED },

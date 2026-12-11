@@ -7,6 +7,7 @@ const verificationTokensService = require("../verificationTokens/verificationTok
 const userModel = require("../user/user.model");
 const OTPVerification = require("./otpVerification");
 const salesCoordinator = require("../../middleware/salesCoordinator");
+const { isCompanyOwner } = require("../../utility/companyOwner");
 
 
 exports.logIn = async (res,{
@@ -99,6 +100,7 @@ exports.logIn = async (res,{
             isMobileVerified: maybeUser.isMobileVerified || false,
             bio: maybeUser.bio,
             bookingStatus:maybeUser?.bookingStatus,
+            isCompanyOwner: await isCompanyOwner(maybeUser),
             profilePic:maybeUser?.profilePic,
             fcmMobileToken:maybeUser?.fcmMobileToken,
             fcmWebToken:maybeUser?.fcmWebToken,
